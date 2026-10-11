@@ -1,4 +1,4 @@
-"""0.0.4 export choices; tests NVENC on hardware when available."""
+"""0.0.5 export choices; tests NVENC on hardware when available."""
 import json, os, pathlib, shutil, subprocess, tempfile, uuid
 app=pathlib.Path(__file__).resolve().parent.parent
 parent=pathlib.Path(os.environ.get('NTSC_TEST_ROOT',tempfile.gettempdir())).resolve()
@@ -64,7 +64,7 @@ for option in ('--fps=0','--fps=241','--encoder=bad','--quality=0'):
 checks.append('Invalid export options rejected without completed output: PASS')
 run([exe,'--export-settings-snapshot',parent/'export-settings-004.png',source,'--encoder=nvenc','--fps=60','--max-edge=854'])
 run([exe,'--ui-snapshot',parent/'ui-preview.png',source,'--renderer=gpu'])
-text='\nVersion 0.0.4 export validation\n'+'\n'.join(checks)+'\n';print(text)
+text='\nVersion 0.0.5 export validation\n'+'\n'.join(checks)+'\n';print(text)
 with (app/'VALIDATION.txt').open('a',encoding='utf-8') as f:f.write(text)
 assert work.resolve().parent==parent and work.name.startswith('ntsc-export-test-')
 shutil.rmtree(work);(app/'last-error.txt').unlink(missing_ok=True)

@@ -1,8 +1,10 @@
-# NTSC Video Studio · 0.0.4
+# NTSC Video Studio · 0.0.5
 
-## 0.0.4 export settings
+Version 0.0.5 adds automatic settings persistence and restoration.
 
-This release is 0.0.4; the previous release was 0.0.3. The window title and executable version also identify 0.0.4.
+## 0.0.5 export settings
+
+This release is 0.0.5; the previous release was 0.0.4. The window title and executable version also identify 0.0.5.
 
 The export button opens a settings dialog with output resolution (source/480p/720p/1080p/1440p/2160p), FPS (source/23.976/24/25/29.97/30/50/59.94/60/120), compression quality (best/high/balanced/small), and encoder (CPU H.264/NVIDIA NVENC). Cancel starts no encoding.
 
@@ -12,7 +14,7 @@ Source FPS is the default. An explicit FPS resamples frames by duplication/dropp
 
 Quality values are 10/14/18/23 (high is the default). CPU uses CRF and NVENC uses VBR-CQ; identical values are not equivalent across encoders. Output is lossy.
 
-The main renderer selector controls NTSC effect computation. The export encoder selector controls H.264 compression independently. CPU effects with NVENC and GPU effects with CPU encoding are supported. Earlier GPU rendering did not enable hardware video encoding. Version 0.0.4 explicitly uses h264_nvenc.
+The main renderer selector controls NTSC effect computation. The export encoder selector controls H.264 compression independently. CPU effects with NVENC and GPU effects with CPU encoding are supported. Earlier GPU rendering did not enable hardware video encoding. Version 0.0.5 explicitly uses h264_nvenc.
 
 NVENC requires a supported NVIDIA GPU and compatible driver. An actual one-frame initialization check runs at the selected output dimensions/FPS before conversion. Failure reports NVIDIA's error; it never silently falls back to CPU. AMD/Intel users should choose CPU encoding; existing Direct3D effect rendering remains available. The effect renderer and NVENC may use different adapters on a multi-GPU system.
 
@@ -213,3 +215,10 @@ python .\source\verify-gpu.py
 ```
 
 Use --renderer=cpu or omit the option for CPU mode. verify-gpu.py compares actual hardware GPU output against CPU output and checks preview, export, cancellation, and explicit shader errors. It reports unavailability when no compatible hardware is present. The build links d3d11.lib, dxgi.lib, and d3dcompiler.lib and copies native/ntsc.hlsl to assets. The new gpu.cpp/gpu.h backend is GPL-3.0-or-later; the shader evaluator adapts the supplied Blargg macros, with attribution retained.
+## Automatic preferences
+
+The application remembers preset/custom effect sliders, effect resolution/scale/strength/scanlines, CPU/GPU rendering, export resolution/FPS/quality/encoder, window size/maximized state, and the last input folder. Custom sliders are restored after the preset. Export changes are saved only after confirming the dialog.
+
+Preferences are stored at `%LOCALAPPDATA%\NTSC-Video-Studio\settings.json`, about 0.5 seconds after changes and on normal exit. Missing/corrupt settings and invalid values fall back to defaults; unavailable GPU rendering falls back to CPU. Close the app and delete this file to reset. Input videos and export jobs are not automatically reopened. Snapshot commands do not read or overwrite user preferences.
+
+From the repository root, `build.ps1` writes to `dist`; use `-OutputDirectory` to choose another location. Run `verify-settings.ps1` to check restart restoration, custom/export values, corrupt settings and write failures without changing user preferences.
