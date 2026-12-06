@@ -6,8 +6,10 @@ namespace NtscStudio {
     public sealed class StudioPreferences {
         public int Version=1;
         public int Preset=4,Resolution=2,Pattern=0,Strength=80,Renderer=0;
-        public bool Scanlines=false,Vhs=false,AutoUpdate=true;
-        public int VhsStrength=50;
+        public bool Scanlines=false,Vhs=false,AutoUpdate=true,Ntsc=true,Film=false;
+        public double[] VhsTuning=new double[]{35,50,35,25,25,25,10,35,50};
+        public bool AudioDegrade=false,AudioNoise=false;public int AudioQualityLoss=35,AudioNoiseLevel=35;
+        public int VhsStrength=50,VhsBlur=35,FilmStrength=35;
         public int[] Sliders=new[]{0,0,0,0,5,0,0,25,30,20};
         public string OutputRate=null,OutputEncoder="cpu",LastFolder="";
         public int OutputEdge=0,OutputQuality=14,Width=1120,Height=880;
@@ -17,7 +19,10 @@ namespace NtscStudio {
         }
         public static int Bounded(int value,int fallback,int min,int max) { return value>=min&&value<=max?value:fallback; }
         public void Validate() {
-            VhsStrength=Bounded(VhsStrength,50,0,100);
+            if(VhsTuning==null||VhsTuning.Length!=9)VhsTuning=new double[]{35,50,35,25,25,25,10,35,50};
+            for(int i=0;i<9;i++)if(double.IsNaN(VhsTuning[i])||double.IsInfinity(VhsTuning[i])||VhsTuning[i]<0||VhsTuning[i]>100)VhsTuning[i]=0;
+            AudioQualityLoss=Bounded(AudioQualityLoss,35,0,100);AudioNoiseLevel=Bounded(AudioNoiseLevel,35,0,100);
+            VhsStrength=Bounded(VhsStrength,50,0,100);VhsBlur=Bounded(VhsBlur,35,0,100);FilmStrength=Bounded(FilmStrength,35,0,100);
             Preset=Bounded(Preset,4,0,4);Resolution=Bounded(Resolution,2,0,11);Pattern=Bounded(Pattern,0,0,10);
             Strength=Bounded(Strength,80,20,100);Renderer=Bounded(Renderer,0,0,1);
             if(Sliders==null||Sliders.Length!=10)Sliders=new[]{0,0,0,0,5,0,0,25,30,20};

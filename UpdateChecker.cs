@@ -10,7 +10,7 @@ namespace NtscStudio {
     sealed class ReleaseInfo { public string tag_name {get;set;} public bool draft {get;set;} public bool prerelease {get;set;} }
     static class UpdateChecker {
         public const string Repository="https://github.com/pgwphr12/NTSC-Video-Studio";
-        public const string Current="0.0.6";
+        public const string Current="0.0.6.1";
         public static Version ParseVersion(string tag) {
             var match=Regex.Match(tag??"",@"^[vV]?(\d+\.\d+\.\d+(?:\.\d+)?)$");
             Version result;if(!match.Success||!Version.TryParse(match.Groups[1].Value,out result))return null;

@@ -1,4 +1,22 @@
-﻿# NTSC Video Studio · 0.0.6
+﻿# NTSC Video Studio · 0.0.6.1
+
+## 0.0.6.1
+
+Independent NTSC, VHS and film toggles: use any combination, or bypass all visual effects. Bypassing NTSC avoids its quantization and processing-resolution reduction; video encoding is still lossy.
+
+VHS has separate controls for overall damage, blur, grain, chroma bleed, horizontal jitter, tracking, dropouts, head switching, vertical instability, random damage frequency and saturation (50 = original saturation). It now uses different luma/chroma bandwidths and coherent subpixel time-base variation with subtle, occasional damage. Events remain random. Film separately adds very small gate weave, black/white dirt and scratches.
+
+The audio tab independently enables bandwidth/sample-rate degradation and audio noise, with strengths. These affect exported original audio, not the still-scene visual preview. No audio is generated for a video without an audio stream. A non-normalizing limiter is added only when audio effects are active.
+
+Export settings accept start/end seconds to three decimal places, or start through end of file. Video/audio are trimmed together and timestamps restart at zero. Invalid ranges are rejected; ranges are not automatically carried to a different input file. Timing can round by approximately one video frame due to sample/frame and encoder boundaries.
+
+Dark UI with four tabs; fixed export action; compatible stored preferences. NVIDIA/AMD choices and update checking remain available. Additional native source remains in native/vhs.cpp; StudioTheme.cs provides the UI theme. verify-effects.py validates eight visual combinations, range content/audio duration, actual GPU/AMD export, audio bandwidth/noise and native tuning/film/blur. Reference footage is analysis-only and not packaged. This is a stylistic approximation, not a physical VHS reconstruction. Successful NVIDIA hardware encoding remains unverified on this AMD-only test PC.
+
+    "NTSC Video Studio.exe" --convert "input.mp4" "clip.mp4" --no-ntsc --vhs --vhs-blur=40 --film --start=10.5 --end=25
+    "NTSC Video Studio.exe" --convert "input.mp4" "audio-tape.mp4" --audio-degrade --audio-loss=50 --audio-noise --audio-noise-level=25
+
+--film-strength, --vhs-blur, --audio-loss and --audio-noise-level accept 0..100. GUI provides additional VHS customization. Existing --vhs-strength, --vhs-seed and --encoder=cpu|nvenc|amf remain. Audio filter reference: https://www.ffmpeg.org/ffmpeg-filters.html.
+
 
 ## 0.0.6
 

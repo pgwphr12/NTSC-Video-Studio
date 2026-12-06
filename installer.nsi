@@ -6,19 +6,19 @@ Unicode true
   !define APP_DIR "dist"
 !endif
 !ifndef OUTPUT_FILE
-  !define OUTPUT_FILE "NTSC-Video-Studio-0.0.6-Setup-Windows-x64.exe"
+  !define OUTPUT_FILE "NTSC-Video-Studio-0.0.6.1-Setup-Windows-x64.exe"
 !endif
-Name "NTSC Video Studio 0.0.6"
+Name "NTSC Video Studio 0.0.6.1"
 OutFile "${OUTPUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\NTSC Video Studio"
 InstallDirRegKey HKCU "Software\NTSC Video Studio" "InstallDir"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 SetCompressorDictSize 32
-VIProductVersion "0.0.6.0"
+VIProductVersion "0.0.6.1"
 VIAddVersionKey "ProductName" "NTSC Video Studio"
 VIAddVersionKey "FileDescription" "NTSC Video Studio Setup"
-VIAddVersionKey "FileVersion" "0.0.6"
+VIAddVersionKey "FileVersion" "0.0.6.1"
 VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\NTSC Video Studio.exe"
@@ -61,7 +61,7 @@ Section "NTSC Video Studio"
   CreateShortcut "$SMPROGRAMS\NTSC Video Studio\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "Software\NTSC Video Studio" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NTSC Video Studio" "DisplayName" "NTSC Video Studio"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NTSC Video Studio" "DisplayVersion" "0.0.6"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NTSC Video Studio" "DisplayVersion" "0.0.6.1"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NTSC Video Studio" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NTSC Video Studio" "DisplayIcon" "$INSTDIR\NTSC Video Studio.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NTSC Video Studio" "URLInfoAbout" "https://github.com/pgwphr12/NTSC-Video-Studio"
