@@ -1,5 +1,18 @@
 ﻿# NTSC Video Studio · 0.0.6.1
 
+## VHS templates and film revision · still 0.0.6.1
+
+This revision uses the same version number; install the new Setup manually because version-only update checking cannot distinguish it from the previous 0.0.6.1.
+
+Five built-in VHS looks: clean SP, home LP, reference-style animation, worn EP and dubbed tape. Select and Apply to refresh the preview immediately. The visible, default-enabled VHS-only checkbox disables NTSC and film when applying a template; uncheck to preserve those effects. Audio settings are untouched. Store up to 32 named local user templates, apply or delete them. Restoring preferences never reapplies a template over manual edits.
+
+New processing includes tape-mode luma/chroma bandwidth, causal luma smear, vertical color blending, edge ringing, chroma phase instability, tracking color loss, head-switching noise and optional temporal trailing. Four new controls extend the previous nine; old settings migrate. This is a stylistic simulation, not a measured match to a physical deck. Processing-direction reference: https://github.com/ntsc-rs/ntsc-rs ; no external code or preset was copied.
+
+Film dirt now has per-particle lifetimes and smooth fades instead of a global 12 Hz replacement. Shared coordinate work was reduced. On this PC, 720p median postprocessing time changed from about 15.58ms to 10.63ms; performance varies. Tape/film preview is capped at 960 pixels internally, without changing export resolution.
+
+CLI: --no-ntsc --vhs-template=clean|home|animation|worn|dub. Local user templates are managed in the GUI. Synthetic tests validate continuous film lifetimes, five distinct templates, saved user templates, range/audio exports and real AMD encoding. No reference footage is packaged.
+
+
 ## 0.0.6.1
 
 Independent NTSC, VHS and film toggles: use any combination, or bypass all visual effects. Bypassing NTSC avoids its quantization and processing-resolution reduction; video encoding is still lossy.

@@ -10,11 +10,12 @@ namespace NtscStudio {
         [DllImport("ntsc.dll",CallingConvention=CallingConvention.Cdecl)] static extern int film_process(IntPtr h,[In,Out] byte[] pixels,int bytes,double seconds,int strength);
         [DllImport("ntsc.dll",CallingConvention=CallingConvention.Cdecl)] static extern void vhs_destroy(IntPtr h);
         [DllImport("ntsc.dll",CallingConvention=CallingConvention.Cdecl)] static extern int vhs_configure(IntPtr h,[In] double[] values,int count);
+        [DllImport("ntsc.dll",CallingConvention=CallingConvention.Cdecl)] static extern int vhs_tape_speed(IntPtr h,int speed);
         IntPtr handle;
-        public TapeEffect(int w,int h,uint seed,double[] tuning=null) {
+        public TapeEffect(int w,int h,uint seed,double[] tuning=null,int speed=1) {
             NativeFilter.EnsureLoaded();handle=vhs_create(w,h,seed==0?BitConverter.ToUInt32(Guid.NewGuid().ToByteArray(),0):seed);
             if(handle==IntPtr.Zero)throw new Exception("VHS 효과를 초기화할 수 없습니다.");
-            if(tuning!=null&&vhs_configure(handle,tuning,tuning.Length)==0){Dispose();throw new Exception("VHS 세부 설정이 올바르지 않습니다.");}
+            if(vhs_tape_speed(handle,speed)==0||(tuning!=null&&vhs_configure(handle,tuning,tuning.Length)==0)){Dispose();throw new Exception("VHS 세부 설정이 올바르지 않습니다.");}
         }
         public void Apply(byte[] pixels,double seconds,int strength,int blur=0,int film=0) {
             if(vhs_process_ex(handle,pixels,pixels.Length,seconds,strength,blur)==0||(film>0&&film_process(handle,pixels,pixels.Length,seconds,film)==0))throw new Exception("VHS 프레임을 처리할 수 없습니다.");
@@ -27,7 +28,7 @@ namespace NtscStudio {
         readonly byte[] output,bgr;
         readonly TapeEffect effect;
         public readonly Bitmap Image;
-        public TapePreview(Bitmap[] phases,uint seed,double[] tuning=null) {
+        public TapePreview(Bitmap[] phases,uint seed,double[] tuning=null,int speed=1) {
             int w=phases[0].Width,h=phases[0].Height;
             output=new byte[w*h*3];bgr=new byte[output.Length];Image=new Bitmap(w,h,PixelFormat.Format24bppRgb);
             try {
@@ -39,7 +40,7 @@ namespace NtscStudio {
                         for(int x=0;x<w;x++){int p=(y*w+x)*3;source[i][p]=bgr[p+2];source[i][p+1]=bgr[p+1];source[i][p+2]=bgr[p];}
                     }}finally{phases[i].UnlockBits(data);}
                 }
-                effect=new TapeEffect(w,h,seed,tuning);
+                effect=new TapeEffect(w,h,seed,tuning,speed);
             }catch{Image.Dispose();throw;}
         }
         public void Draw(int phase,double seconds,int strength,int blur=0,int film=0) {

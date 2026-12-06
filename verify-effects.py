@@ -58,18 +58,22 @@ lib.film_process.argtypes=[C.c_void_p,C.c_void_p,C.c_int,C.c_double,C.c_int];lib
 h=lib.vhs_create(320,180,123);assert h
 sourcepixels=bytes(255 if (x//2)%2 else 0 for y in range(180) for x in range(320) for c in range(3))
 try:
- zeros=(C.c_double*9)(*([0]*8+[50]));assert lib.vhs_configure(h,zeros,9)
+ zeros=(C.c_double*13)(*([0]*8+[50]+[0]*4));assert lib.vhs_configure(h,zeros,13)
  raw=C.create_string_buffer(sourcepixels,len(sourcepixels));assert lib.vhs_process_ex(h,raw,len(sourcepixels),0,100,0);assert raw.raw==sourcepixels
  assert lib.vhs_process_ex(h,raw,len(sourcepixels),0,0,100);assert raw.raw!=sourcepixels
  # Flat tape noise must stay subtle; catches unsigned negative-noise wraparound.
  flat=C.create_string_buffer(bytes([128])*(320*180*3),320*180*3)
- knobs=(C.c_double*9)(35,50,35,25,25,25,10,35,50);assert lib.vhs_configure(h,knobs,9)
+ knobs=(C.c_double*13)(35,50,35,25,25,25,10,35,50,45,25,60,0);assert lib.vhs_configure(h,knobs,13)
  assert lib.vhs_process_ex(h,flat,len(flat),.1,50,35)
  gray_rms=math.sqrt(sum((v-128)**2 for v in flat.raw)/len(flat.raw));assert gray_rms<4,gray_rms
  # Nine individually supplied tuning parameters have valid native ABI.
- knobs=(C.c_double*9)(35,50,35,25,25,25,10,35,50);assert lib.vhs_configure(h,knobs,9)
+ knobs=(C.c_double*13)(35,50,35,25,25,25,10,35,50,45,25,60,0);assert lib.vhs_configure(h,knobs,13)
  dots=C.create_string_buffer(bytes([128])*(320*180*3),320*180*3);assert lib.film_process(h,dots,len(dots),.2,100)
- assert min(dots.raw)<120 and max(dots.raw)>136
+ low,high=min(dots.raw),max(dots.raw)
+ for frame_index in range(60):
+  dots=C.create_string_buffer(bytes([128])*(320*180*3),320*180*3);assert lib.film_process(h,dots,len(dots),frame_index/60,100)
+  low=min(low,min(dots.raw));high=max(high,max(dots.raw))
+ assert low<120 and high>136
 finally:lib.vhs_destroy(h)
 results['audio']={'loss_8000hz_ratio':tone(degraded,8000)/tone(baseline,8000),'noise_rms':rms}
 results['checks']=['8 visual combinations','range video content and audio duration','actual GPU/AMD all-effects export','audio bandwidth reduction and noise','invalid ranges/strengths','native custom settings / blur / film dirt']
