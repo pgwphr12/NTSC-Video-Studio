@@ -1,4 +1,25 @@
-# NTSC Video Studio · 0.0.5
+﻿# NTSC Video Studio · 0.0.6
+
+## 0.0.6
+
+Adds AMD AMF H.264 alongside CPU x264 and NVIDIA NVENC, optional randomized VHS tape effects, and GitHub release checking. Direct3D 11 effects remain vendor independent. Effects rendering and encoding are separate choices; no silent CPU fallback is performed on hardware encoder failure. AMF uses CQP; numeric quality is not equivalent to x264 CRF or NVENC CQ.
+
+Enable VHS and refresh the preview: random chroma displacement, horizontal noise/dropouts, tracking bands, head-switching distortion and occasional vertical displacement animate over the selected still scene. Events have randomized times, positions, strength and duration; each new preview/export gets a fresh seed. VHS is off by default (50% strength). VHS postprocessing runs on CPU after either NTSC renderer. The preview does not play the entire source video. Previous settings remain compatible.
+
+A manual button and optional startup check read the latest stable release of https://github.com/pgwphr12/NTSC-Video-Studio. Available updates prompt to open the release page; nothing is automatically installed or executed. Network failure never blocks startup. Disable startup checking in settings if desired.
+
+Run the Windows Setup to install per-user and create a desktop shortcut. No administrator rights are requested. The uninstaller preserves exported videos and user preferences. The installer is unsigned. Full corresponding app/filter source and existing component licenses are included separately. Build the application with build.ps1; build the installer with NSIS 3.11 and installer.nsi. FFmpeg binaries/licenses must be supplied as documented below.
+
+Actual RX 6600 D3D11/AMF output verified. NVIDIA hardware was unavailable: explicit NVENC failure was checked, successful NVIDIA encoding was not reverified. Synthetic inputs validate duration/audio, frame counts, distinct temporal tape frames, seed reproducibility, error preservation and CPU/GPU combinations. This is a tape-style simulation, not a physical VHS circuit reconstruction.
+
+    "NTSC Video Studio.exe" --convert "input.mp4" "output.mp4" --encoder=amf --vhs --vhs-strength=50
+
+Optional --vhs-seed=123 reproduces a tape timeline; omitted/zero generates a fresh seed. Strength accepts 0..100. Encoder accepts cpu/nvenc/amf. New sources: native/vhs.cpp, TapeEffect.cs, UpdateChecker.cs; tests: FeatureTests.cs, verify-vhs.py.
+
+References: [AMD AMF](https://github.com/GPUOpen-LibrariesAndSDKs/AMF/wiki/AMF-Encoder-Settings-and-Tuning-in-FFmpeg), [GitHub releases API](https://docs.github.com/en/rest/releases/releases#get-the-latest-release).
+
+The sections below also document previous features.
+
 
 Version 0.0.5 adds automatic settings persistence and restoration.
 
@@ -16,14 +37,14 @@ Quality values are 10/14/18/23 (high is the default). CPU uses CRF and NVENC use
 
 The main renderer selector controls NTSC effect computation. The export encoder selector controls H.264 compression independently. CPU effects with NVENC and GPU effects with CPU encoding are supported. Earlier GPU rendering did not enable hardware video encoding. Version 0.0.5 explicitly uses h264_nvenc.
 
-NVENC requires a supported NVIDIA GPU and compatible driver. An actual one-frame initialization check runs at the selected output dimensions/FPS before conversion. Failure reports NVIDIA's error; it never silently falls back to CPU. AMD/Intel users should choose CPU encoding; existing Direct3D effect rendering remains available. The effect renderer and NVENC may use different adapters on a multi-GPU system.
+NVENC requires a supported NVIDIA GPU and compatible driver. An actual one-frame initialization check runs at the selected output dimensions/FPS before conversion. Failure reports NVIDIA's error; it never silently falls back to CPU. AMD users can select AMF; Intel users should select CPU encoding; existing Direct3D effect rendering remains available. The effect renderer and NVENC may use different adapters on a multi-GPU system.
 
 Files are named vid/title_NTSC.mp4, then title_NTSC_2.mp4 on collision. Existing _NISC files are not renamed or overwritten. The Korean capture-card preset is now 캡처카드 · 아날로그.
 
     "NTSC Video Studio.exe" --export "input.mp4" --fps=60 --max-edge=1920 --quality=high --encoder=nvenc
     "NTSC Video Studio.exe" --convert "input.mp4" "output.mp4" 512 --fps=source --quality=balanced --encoder=cpu
 
---fps accepts source, a positive integer/rational or 23.976/29.97/59.94. --max-edge accepts 0 (source) or 64..8192. --quality accepts best/high/balanced/small or 1..40. --renderer=cpu|gpu selects effects; --encoder=cpu|nvenc selects compression.
+--fps accepts source, a positive integer/rational or 23.976/29.97/59.94. --max-edge accepts 0 (source) or 64..8192. --quality accepts best/high/balanced/small or 1..40. --renderer=cpu|gpu selects effects; --encoder=cpu|nvenc|amf selects compression.
 
 NVENC reference: [NVIDIA's official FFmpeg guide](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.1/ffmpeg-with-nvidia-gpu/index.html). source/verify-export.py checks output dimensions, rate/count, quality differences, GPU effects with CPU encoding, and actual NVENC encoding or explicit failure. Hardware verification limitations are recorded in VALIDATION.txt.
 

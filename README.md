@@ -1,6 +1,30 @@
-# NTSC Video Studio · 0.0.5
+﻿# NTSC Video Studio · 0.0.6
 
-이번 0.0.5 버전에는 설정 자동 저장·복원 기능이 추가되었습니다.
+## 0.0.6 · NVIDIA/AMD, 업데이트 확인, 랜덤 VHS
+
+- **GPU 지원**: 기존 공통 Direct3D 11 효과 처리에 더해, 저장 인코더에 AMD AMF H.264를 추가했습니다. CPU / NVIDIA NVENC / AMD AMF를 별도로 선택합니다. 서로의 드라이버가 필요하지 않으며 두 GPU를 병렬로 묶는 기능은 아닙니다. 지원 GPU/드라이버가 없으면 초기화 오류를 표시하고 CPU로 몰래 전환하지 않습니다.
+- **VHS 효과**: 오른쪽 설정의 `VHS · 랜덤 테이프 효과`를 켜고 강도를 정한 뒤 미리보기를 갱신하세요. 색 어긋남, 작은 흔들림, 가로 잡음, 트래킹 띠, 아래쪽 헤드 스위칭 왜곡과 순간 수직 흔들림을 더합니다. 사건의 시점·위치·크기·지속 시간이 무작위이고, 매번 새 미리보기/내보내기는 새 난수를 사용합니다. 미리보기는 선택한 정지 장면 위에서 효과만 계속 움직입니다. VHS를 끄면 기존 NTSC 동작을 유지합니다.
+- **업데이트 확인**: 설정의 버튼 또는 시작 시 자동 확인으로 [공식 저장소](https://github.com/pgwphr12/NTSC-Video-Studio)의 최신 정식 릴리스를 확인합니다. 새 버전이 있으면 다운로드 페이지를 열지 묻습니다. 자동 설치·파일 실행은 하지 않으며 오프라인/응답 실패로 앱을 막지 않습니다. 시작 시 확인은 끌 수 있습니다.
+- 설정 및 내보내기 버튼이 겹치지 않도록 오른쪽에 스크롤을 추가하고 내보내기 버튼을 하단에 고정했습니다. 기존 0.0.5 사용자 설정을 보존합니다. 기본 VHS는 꺼짐, 강도 50%입니다.
+
+**사용**: Windows용 Setup 실행 → 설치 → 바탕화면 바로가기. 사용자 계정 폴더에 설치하며 관리자 권한을 요청하지 않습니다. 영상과 설정은 제거 프로그램이 지우지 않습니다. 설치본에는 필요한 영상 도구와 라이선스가 포함됩니다. 서명은 없습니다.
+
+**검증 범위**: AMD Radeon RX 6600에서 Direct3D 효과 및 AMF 저장을 실제 검사했습니다. NVIDIA 장치가 없는 환경이므로 NVENC 성공은 이번에 재검증하지 못했고, 명시적 지원 불가 안내를 확인했습니다. VHS는 프레임별 비반복, 난수 시드/동일 시간 재현성, 오류 시 출력 보존 및 CPU/GPU 출력 조합을 검사했습니다. 합성 시험 영상 기준이며 실제 VHS 회로 복원은 아닙니다.
+
+AMF의 품질 설정은 CQP입니다. 같은 숫자의 CRF/NVENC CQ/AMF QP가 같은 화질이나 파일 크기를 뜻하지 않습니다. VHS 후처리는 두 렌더러 모두 CPU에서 수행합니다. 고해상도 영상은 VHS를 켰을 때 추가 처리 시간이 듭니다.
+
+명령행 추가:
+
+    "NTSC Video Studio.exe" --convert "input.mp4" "output.mp4" --encoder=amf --vhs --vhs-strength=50
+
+`--vhs-seed=123`을 주면 같은 입력/시점/옵션의 VHS를 재현할 수 있습니다. 생략 또는 0이면 실행마다 새 난수입니다. `--vhs-strength` 범위는 0~100이며 `--vhs`와 함께 사용합니다. `--encoder`는 cpu/nvenc/amf입니다.
+
+근거: [AMD 공식 AMF/FFmpeg 문서](https://github.com/GPUOpen-LibrariesAndSDKs/AMF/wiki/AMF-Encoder-Settings-and-Tuning-in-FFmpeg), [GitHub 공식 릴리스 API](https://docs.github.com/en/rest/releases/releases#get-the-latest-release).
+
+새 소스: `native/vhs.cpp`, `TapeEffect.cs`, `UpdateChecker.cs`. `FeatureTests.cs`, `verify-vhs.py`는 자체 시험입니다. 빌드는 기존 `build.ps1`이며 FFmpeg 두 실행 파일과 기존 라이선스 폴더는 별도로 유지해야 합니다. 설치 파일 빌드: NSIS 3.11에서 `installer.nsi`를 사용합니다. 아래는 이전 버전 기능의 설명도 포함합니다.
+
+
+이전 0.0.5 버전에는 설정 자동 저장·복원 기능이 추가되었습니다.
 
 ## 설정 자동 저장
 
@@ -31,7 +55,7 @@
 
 메인 화면 오른쪽 위 렌더링은 **NTSC 효과 계산**입니다. 내보내기 창의 파일 인코딩은 **H.264 압축**이며 독립적으로 선택합니다. CPU 효과 + NVIDIA 인코딩 또는 GPU 효과 + CPU 인코딩도 가능합니다. 이전 GPU 렌더링 선택은 실제 파일 인코딩을 NVENC로 바꾸지 않았습니다. 0.0.5는 h264_nvenc를 직접 사용합니다.
 
-NVENC는 해당 기능을 지원하는 NVIDIA GPU와 호환 드라이버가 필요합니다. 선택한 해상도/FPS로 실제 초기화를 먼저 검사하며, 실패하면 NVIDIA 오류와 해결 안내를 표시합니다. CPU로 자동 전환하지 않습니다. AMD/Intel 장치는 CPU 파일 인코딩을 선택해 주세요. Direct3D 효과 렌더링은 기존 호환 장치에서 계속 사용할 수 있습니다. 여러 GPU에서는 효과용 어댑터와 NVENC 인코더가 다른 장치를 사용할 수도 있습니다.
+NVENC는 해당 기능을 지원하는 NVIDIA GPU와 호환 드라이버가 필요합니다. 선택한 해상도/FPS로 실제 초기화를 먼저 검사하며, 실패하면 NVIDIA 오류와 해결 안내를 표시합니다. CPU로 자동 전환하지 않습니다. AMD 장치는 AMF 파일 인코딩을 선택할 수 있으며 Intel은 CPU 파일 인코딩을 선택해 주세요. Direct3D 효과 렌더링은 기존 호환 장치에서 계속 사용할 수 있습니다. 여러 GPU에서는 효과용 어댑터와 NVENC 인코더가 다른 장치를 사용할 수도 있습니다.
 
 저장 이름은 **vid/영상제목_NTSC.mp4**입니다. 중복 시 _NTSC_2.mp4 순으로 저장합니다. 예전 _NISC 파일을 자동으로 바꾸거나 덮어쓰지 않습니다. 스타일 이름은 **캡처카드 · 아날로그**로 변경했습니다.
 
@@ -40,7 +64,7 @@ NVENC는 해당 기능을 지원하는 NVIDIA GPU와 호환 드라이버가 필�
     "NTSC Video Studio.exe" --export "input.mp4" --fps=60 --max-edge=1920 --quality=high --encoder=nvenc
     "NTSC Video Studio.exe" --convert "input.mp4" "output.mp4" 512 --fps=source --quality=balanced --encoder=cpu
 
---fps는 source, 정수, 양의 분수 또는 23.976/29.97/59.94를 받습니다. --max-edge=0은 원본, 그 외 64~8192입니다. --quality는 best/high/balanced/small 또는 1~40 숫자입니다. --renderer=cpu|gpu는 효과 계산, --encoder=cpu|nvenc는 파일 압축입니다.
+--fps는 source, 정수, 양의 분수 또는 23.976/29.97/59.94를 받습니다. --max-edge=0은 원본, 그 외 64~8192입니다. --quality는 best/high/balanced/small 또는 1~40 숫자입니다. --renderer=cpu|gpu는 효과 계산, --encoder=cpu|nvenc|amf는 파일 압축입니다.
 
 NVIDIA 설정 근거: [NVIDIA 공식 FFmpeg/NVENC 설명](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.1/ffmpeg-with-nvidia-gpu/index.html).
 

@@ -1,4 +1,4 @@
-// NTSC Video Studio — GPL-3.0-or-later. See licenses and README.
+﻿// NTSC Video Studio — GPL-3.0-or-later. See licenses and README.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -16,9 +16,9 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using System.Reflection;
 
-[assembly: AssemblyVersion("0.0.5.0")]
-[assembly: AssemblyFileVersion("0.0.5.0")]
-[assembly: AssemblyInformationalVersion("0.0.5")]
+[assembly: AssemblyVersion("0.0.6.0")]
+[assembly: AssemblyFileVersion("0.0.6.0")]
+[assembly: AssemblyInformationalVersion("0.0.6")]
 
 namespace NtscStudio {
     sealed class Options {
@@ -27,7 +27,8 @@ namespace NtscStudio {
         public int EffectScale=0; // 0: retain the V1-sized effect grid at high resolutions.
         public double[] Values=new double[10];
         public int Scanlines=0;
-        public bool UseGpu=false;
+        public bool UseGpu=false,Vhs=false;
+        public int VhsStrength=50;public uint VhsSeed=0;
         public string OutputRate=null,Encoder="cpu";
         public int OutputMaxEdge=0,Quality=14;
         public Options() { Values[7]=0.25;Values[8]=0.30;Values[9]=0.20;Values[4]=0.05; }
@@ -54,6 +55,7 @@ namespace NtscStudio {
         static extern IntPtr LoadLibraryEx(string file,IntPtr reserved,uint flags);
         static readonly object loadLock=new object();
         static IntPtr library;
+        public static void EnsureLoaded() {EnsureLibrary();}
         static void EnsureLibrary() {
             lock(loadLock) {
                 if(library!=IntPtr.Zero)return;
@@ -83,6 +85,7 @@ namespace NtscStudio {
         }
         IntPtr handle;
         bool gpu;
+        TapeEffect tape;int tapeStrength;
         public int Width,Height;
         public NativeFilter(int width,int height,Options options,int displayWidth=0,int displayHeight=0) {
             EnsureLibrary();
@@ -93,16 +96,18 @@ namespace NtscStudio {
             handle=gpu?ntsc_create_gpu(width,height,options.Values,options.EdgeStrength,options.Scanlines,options.PatternSize,dw,dh,Path.Combine(Engine.Assets,"ntsc.hlsl")):
                 ntsc_create(width,height,options.Values,options.EdgeStrength,options.Scanlines,options.PatternSize,dw,dh);
             if(handle==IntPtr.Zero) throw new Exception(gpu?"GPU 필터를 초기화할 수 없습니다. CPU를 선택해 주세요.\n"+GpuError():"NTSC 필터를 초기화할 수 없습니다.");
+            try{if(options.Vhs){tape=new TapeEffect(Width,Height,options.VhsSeed);tapeStrength=options.VhsStrength;}}catch{ntsc_destroy(handle);handle=IntPtr.Zero;throw;}
         }
         public byte[] Apply(byte[] input,int frame) {
             var output=new byte[checked(Width*Height*3)];
             Apply(input,output,frame); return output;
         }
-        public void Apply(byte[] input,byte[] output,int frame) {
+        public void Apply(byte[] input,byte[] output,int frame,double seconds=0) {
             if(ntsc_process(handle,input,input.Length,output,output.Length,frame)==0)
                 throw new Exception(gpu?"GPU 프레임 처리에 실패했습니다.\n"+GpuError():"NTSC 프레임 처리에 실패했습니다.");
+            if(tape!=null)tape.Apply(output,seconds,tapeStrength);
         }
-        public void Dispose() { if(handle!=IntPtr.Zero){ntsc_destroy(handle);handle=IntPtr.Zero;} }
+        public void Dispose() { if(tape!=null){tape.Dispose();tape=null;}if(handle!=IntPtr.Zero){ntsc_destroy(handle);handle=IntPtr.Zero;} }
     }
     static class Engine {
         public static readonly string Root=AppDomain.CurrentDomain.BaseDirectory;
@@ -227,7 +232,9 @@ namespace NtscStudio {
                 if(!ReadFrame(decoder.StandardOutput.BaseStream,rgb,CancellationToken.None)){decoder.WaitForExit();throw new Exception("이 위치의 프레임을 읽을 수 없습니다.\n"+err.Result);}
                 decoder.StandardOutput.BaseStream.CopyTo(Stream.Null);decoder.WaitForExit();
                 if(decoder.ExitCode!=0)throw new Exception(err.Result);
+                bool tapeEnabled=options.Vhs;options.Vhs=false;
                 using(var filter=new NativeFilter(w,h,options)) {
+                    options.Vhs=tapeEnabled;
                     var pictures=new Bitmap[3];
                     try {
                         using(var original=BitmapFromRgb(rgb,w,h)){int pw=Math.Min(1400,w);pictures[0]=new Bitmap(original,new Size(pw,Math.Max(1,(int)((double)pw*h/w))));}
@@ -252,17 +259,19 @@ namespace NtscStudio {
         public static string VideoEncodingArgs(Options options,int w,int h) {
             if(options.Quality<1||options.Quality>40)throw new Exception("압축 품질 값은 1~40 범위여야 합니다.");
             if(options.Encoder=="nvenc")return "-c:v h264_nvenc -gpu any -preset p5 -tune hq -rc vbr -cq "+options.Quality+" -b:v 0 -rc-lookahead 0 -bf 0 -pix_fmt yuv420p";
-            if(options.Encoder!="cpu")throw new Exception("인코더는 cpu 또는 nvenc여야 합니다.");
+            if(options.Encoder=="amf")return "-c:v h264_amf -usage transcoding -quality quality -rc cqp -qp_i "+options.Quality+" -qp_p "+options.Quality+" -qp_b "+options.Quality+" -pix_fmt yuv420p";
+            if(options.Encoder!="cpu")throw new Exception("인코더는 cpu, nvenc 또는 amf여야 합니다.");
             return "-c:v libx264 "+((long)w*h>16777216?"-preset ultrafast -tune zerolatency -rc-lookahead 0":"-preset medium -rc-lookahead 8")+" -crf "+options.Quality+" -pix_fmt yuv420p -threads "+((long)w*h>16777216?"1":"2");
         }
         static void CheckEncoder(Options options,int w,int h,FrameTiming timing,CancellationToken cancel) {
             if(options.Encoder=="cpu")return;
+            string device=options.Encoder=="amf"?"AMD AMF":"NVIDIA NVENC";
             string args="-hide_banner -loglevel error -nostdin -filter_threads 1 -f lavfi -i "+Q("color=black:size="+w+"x"+h+":rate="+timing.Rate)+" -frames:v 1 "+VideoEncodingArgs(options,w,h)+" -f null -";
             using(var p=Start("ffmpeg",args))using(cancel.Register(()=>Kill(p))) {
                 var error=p.StandardError.ReadToEndAsync();
-                if(!p.WaitForExit(20000)){Kill(p);p.WaitForExit();throw new Exception("NVIDIA 인코더 응답 시간이 초과되었습니다. 드라이버를 확인하거나 CPU 인코딩을 선택해 주세요.");}
+                if(!p.WaitForExit(20000)){Kill(p);p.WaitForExit();throw new Exception(device+" 인코더 응답 시간이 초과되었습니다. 드라이버를 확인하거나 CPU 인코딩을 선택해 주세요.");}
                 cancel.ThrowIfCancellationRequested();
-                if(p.ExitCode!=0)throw new Exception("NVIDIA NVENC 인코딩을 시작할 수 없습니다.\nNVENC 지원 GPU·최신 NVIDIA 드라이버·선택한 저장 해상도를 확인해 주세요. CPU 인코딩으로 변경할 수도 있습니다.\n\n"+error.Result);
+                if(p.ExitCode!=0)throw new Exception(device+" 인코딩을 시작할 수 없습니다.\n해당 인코더를 지원하는 GPU·드라이버·저장 해상도를 확인해 주세요. CPU 인코딩으로 변경할 수도 있습니다.\n\n"+error.Result);
             }
         }
         public static long ConvertVideo(string input,string target,VideoInfo info,Options options,CancellationToken cancel,Action<long,double> progress) {
@@ -294,7 +303,7 @@ namespace NtscStudio {
                         try {
                             var watch=Stopwatch.StartNew();long last=0;
                             while(ReadFrame(decoder.StandardOutput.BaseStream,inputFrame,cancel)) {
-                                cancel.ThrowIfCancellationRequested();filter.Apply(inputFrame,outputFrame,timing.Phase(count));
+                                cancel.ThrowIfCancellationRequested();filter.Apply(inputFrame,outputFrame,timing.Phase(count),count/timing.Fps);
                                 // Bound individual Windows pipe writes, including 8K frame buffers.
                                 for(int offset=0;offset<outputFrame.Length;offset+=1048576) {
                                     cancel.ThrowIfCancellationRequested();encoder.StandardInput.BaseStream.Write(outputFrame,offset,Math.Min(1048576,outputFrame.Length-offset));
@@ -328,7 +337,7 @@ namespace NtscStudio {
         readonly Options options;
         readonly Label summary=new Label { Dock=DockStyle.Fill,AutoSize=false };
         public ExportSettingsForm(VideoInfo video,Options settings) {
-            options=settings;Text="내보내기 설정 · 0.0.5";ClientSize=new Size(520,350);FormBorderStyle=FormBorderStyle.FixedDialog;
+            options=settings;Text="내보내기 설정 · 0.0.6";ClientSize=new Size(520,350);FormBorderStyle=FormBorderStyle.FixedDialog;
             MaximizeBox=false;MinimizeBox=false;StartPosition=FormStartPosition.CenterParent;Font=new Font("맑은 고딕",10);
             var panel=new TableLayoutPanel { Dock=DockStyle.Fill,Padding=new Padding(22),ColumnCount=2,RowCount=6 };
             panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,110));panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -339,16 +348,16 @@ namespace NtscStudio {
             size.Items.AddRange(new object[]{"원본 유지","480p","720p · HD","1080p · Full HD","1440p · QHD","2160p · 4K"});
             fps.Items.AddRange(new object[]{"원본 유지","23.976","24","25","29.97","30","50","59.94","60","120"});
             quality.Items.AddRange(new object[]{"최고 · 파일 큼","높음 · 기본","균형","용량 절약"});
-            encoder.Items.AddRange(new object[]{"CPU · H.264","GPU · NVIDIA NVENC"});
+            encoder.Items.AddRange(new object[]{"CPU · H.264","GPU · NVIDIA NVENC","GPU · AMD AMF"});
             size.SelectedIndex=Math.Max(0,Array.IndexOf(edges,options.OutputMaxEdge));fps.SelectedIndex=Math.Max(0,Array.IndexOf(rates,options.OutputRate));
-            quality.SelectedIndex=Math.Max(0,Array.IndexOf(levels,options.Quality));encoder.SelectedIndex=options.Encoder=="nvenc"?1:0;
+            quality.SelectedIndex=Math.Max(0,Array.IndexOf(levels,options.Quality));encoder.SelectedIndex=options.Encoder=="nvenc"?1:options.Encoder=="amf"?2:0;
             Action update=()=>{var o=new Options {OutputMaxEdge=edges[size.SelectedIndex]};int w,h;Engine.OutputSize(video,o,out w,out h);
                 summary.Text=w+" × "+h+" · "+(fps.SelectedIndex==0?video.Fps.ToString("0.###"):Convert.ToString(fps.SelectedItem))+" fps\n원본보다 크게 확대하지 않습니다. FPS 변경은 프레임 반복/생략 방식입니다.\n저장: vid/영상제목_NTSC.mp4";};
             panel.Controls.Add(summary,0,4);panel.SetColumnSpan(summary,2);
             size.SelectedIndexChanged+=(s,e)=>update();fps.SelectedIndexChanged+=(s,e)=>update();update();
             var buttons=new FlowLayoutPanel { Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft };
             var start=new Button { Text="인코딩 시작",AutoSize=true };var back=new Button { Text="취소",AutoSize=true,DialogResult=DialogResult.Cancel };
-            start.Click+=(s,e)=>{options.OutputMaxEdge=edges[size.SelectedIndex];options.OutputRate=rates[fps.SelectedIndex];options.Quality=levels[quality.SelectedIndex];options.Encoder=encoder.SelectedIndex==1?"nvenc":"cpu";DialogResult=DialogResult.OK;Close();};
+            start.Click+=(s,e)=>{options.OutputMaxEdge=edges[size.SelectedIndex];options.OutputRate=rates[fps.SelectedIndex];options.Quality=levels[quality.SelectedIndex];options.Encoder=encoder.SelectedIndex==1?"nvenc":encoder.SelectedIndex==2?"amf":"cpu";DialogResult=DialogResult.OK;Close();};
             buttons.Controls.Add(start);buttons.Controls.Add(back);panel.Controls.Add(buttons,0,5);panel.SetColumnSpan(buttons,2);AcceptButton=start;CancelButton=back;
         }
     }
@@ -371,6 +380,11 @@ namespace NtscStudio {
         readonly System.Windows.Forms.Timer animation=new System.Windows.Forms.Timer { Interval=16 };
         readonly Stopwatch animationClock=new Stopwatch();
         Bitmap[] phases;
+        readonly CheckBox vhs=new CheckBox {Text="VHS · 랜덤 테이프 효과",AutoSize=true};
+        readonly TrackBar vhsStrength=new TrackBar {Minimum=0,Maximum=100,Value=50,TickStyle=TickStyle.None,AutoSize=false,Width=120,Height=27};
+        readonly Button updateButton=new Button {Text="업데이트 확인",AutoSize=true};
+        readonly CheckBox autoUpdate=new CheckBox {Text="시작 시 업데이트 확인",Checked=true,AutoSize=true};
+        bool checkingUpdate;TapePreview tapePreview;Options previewSettings;double previewOffset;
         readonly CheckBox scanlines=new CheckBox { Text="스캔라인 추가 (15%)",AutoSize=true };
         readonly PictureBox before=new PictureBox { Dock=DockStyle.Fill,BackColor=Color.FromArgb(22,27,33),SizeMode=PictureBoxSizeMode.Zoom };
         readonly PictureBox after=new PictureBox { Dock=DockStyle.Fill,BackColor=Color.FromArgb(22,27,33),SizeMode=PictureBoxSizeMode.Zoom };
@@ -388,14 +402,14 @@ namespace NtscStudio {
         public MainForm() : this(StudioPreferences.FilePath) {}
         internal MainForm(string settingsPath) {
             preferencesPath=settingsPath;
-            Text="NTSC Video Studio · 0.0.5";ClientSize=new Size(1120,880);MinimumSize=new Size(1000,850);
+            Text="NTSC Video Studio · 0.0.6";ClientSize=new Size(1120,880);MinimumSize=new Size(1000,850);
             Font=new Font("맑은 고딕",9.5f);BackColor=Color.FromArgb(246,247,249);AutoScaleMode=AutoScaleMode.Dpi;
             var root=new TableLayoutPanel { Dock=DockStyle.Fill,Padding=new Padding(22),ColumnCount=1,RowCount=6 };
             root.RowStyles.Add(new RowStyle(SizeType.Absolute,67));root.RowStyles.Add(new RowStyle(SizeType.Absolute,40));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute,37));root.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute,26));root.RowStyles.Add(new RowStyle(SizeType.Absolute,32));Controls.Add(root);
             var head=new Panel { Dock=DockStyle.Fill };
-            head.Controls.Add(new Label { Text="NTSC Video Studio  0.0.5",Font=new Font("맑은 고딕",21,FontStyle.Bold),AutoSize=true,Location=new Point(0,0) });
+            head.Controls.Add(new Label { Text="NTSC Video Studio  0.0.6",Font=new Font("맑은 고딕",21,FontStyle.Bold),AutoSize=true,Location=new Point(0,0) });
             head.Controls.Add(new Label { Text="영상에 아날로그 색 번짐과 경계 무늬를 더하세요.",AutoSize=true,Location=new Point(2,43),ForeColor=Color.FromArgb(75,85,95) });root.Controls.Add(head,0,0);
             var renderPanel=new Panel { Dock=DockStyle.Right,Width=350 };
             var renderRow=new FlowLayoutPanel { Dock=DockStyle.Top,Height=35 };
@@ -414,11 +428,11 @@ namespace NtscStudio {
             images.Controls.Add(new Label { Text="NTSC 적용 · 화면 비율 복원",AutoSize=true,Padding=new Padding(0,5,0,0) },0,2);images.Controls.Add(after,0,3);
             var seekPanel=new FlowLayoutPanel { Dock=DockStyle.Fill,Padding=new Padding(0,7,0,0) };
             seekPanel.Controls.Add(new Label { Text="위치 (초)",AutoSize=true,Padding=new Padding(0,5,0,0) });seekPanel.Controls.Add(seek);seekPanel.Controls.Add(preview);images.Controls.Add(seekPanel,0,4);body.Controls.Add(images,0,0);
-            var settings=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=13,Padding=new Padding(8,0,0,0) };
+            var settings=new TableLayoutPanel { Dock=DockStyle.Top,AutoSize=true,ColumnCount=1,RowCount=14,Padding=new Padding(8,0,0,0) };
             settings.RowStyles.Add(new RowStyle(SizeType.Absolute,25));settings.RowStyles.Add(new RowStyle(SizeType.Absolute,34));
             settings.RowStyles.Add(new RowStyle(SizeType.Absolute,25));settings.RowStyles.Add(new RowStyle(SizeType.Absolute,34));
             for(int i=0;i<6;i++)settings.RowStyles.Add(new RowStyle(SizeType.Absolute,49));
-            settings.RowStyles.Add(new RowStyle(SizeType.Absolute,55));settings.RowStyles.Add(new RowStyle(SizeType.Absolute,90));settings.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            settings.RowStyles.Add(new RowStyle(SizeType.Absolute,55));settings.RowStyles.Add(new RowStyle(SizeType.Absolute,90));settings.RowStyles.Add(new RowStyle(SizeType.Absolute,65));settings.RowStyles.Add(new RowStyle(SizeType.Absolute,65));
             settings.Controls.Add(new Label { Text="효과 스타일",AutoSize=true },0,0);settings.Controls.Add(preset,0,1);
             preset.Items.AddRange(new object[]{"컴포지트 · 기본","색 번짐 중심","선명한 영상","강한 아날로그 효과","캡처카드 · 아날로그"});
             settings.Controls.Add(new Label { Text="효과 해상도 · V1 가로 기준",AutoSize=true },0,2);settings.Controls.Add(resolution,0,3);
@@ -437,10 +451,13 @@ namespace NtscStudio {
             emphasis.Controls.Add(strengthLabel,0,0);emphasis.Controls.Add(strength,0,1);settings.Controls.Add(emphasis,0,10);
             pattern.Items.AddRange(new object[]{"자동 · V1 효과 크기 유지","1× · 확대 없음","2×","3×","4×","6×","8×","12×","16×","24×","32×"});pattern.SelectedIndex=0;
             var checks=new FlowLayoutPanel { Dock=DockStyle.Fill,WrapContents=true };checks.Controls.Add(new Label { Text="전체 효과 확대",AutoSize=true,Padding=new Padding(0,5,0,0) });checks.Controls.Add(pattern);checks.Controls.Add(scanlines);checks.Controls.Add(new Label { Text="무지개빛 · 위치가 오가는 빠른 깜빡임",AutoSize=true });settings.Controls.Add(checks,0,11);
-            settings.Controls.Add(export,0,12);body.Controls.Add(settings,1,0);
+            var tapeRow=new FlowLayoutPanel {Dock=DockStyle.Fill};tapeRow.Controls.Add(vhs);tapeRow.Controls.Add(new Label {Text="강도",AutoSize=true,Padding=new Padding(0,5,0,0)});tapeRow.Controls.Add(vhsStrength);settings.Controls.Add(tapeRow,0,12);
+            var updateRow=new FlowLayoutPanel {Dock=DockStyle.Fill};updateRow.Controls.Add(updateButton);updateRow.Controls.Add(autoUpdate);settings.Controls.Add(updateRow,0,13);
+            var settingsScroll=new Panel {Dock=DockStyle.Fill,AutoScroll=true};settingsScroll.Controls.Add(settings);
+            var settingsHost=new Panel {Dock=DockStyle.Fill};export.Dock=DockStyle.Bottom;export.Height=48;settingsHost.Controls.Add(settingsScroll);settingsHost.Controls.Add(export);body.Controls.Add(settingsHost,1,0);
             root.Controls.Add(bar,0,4);
             var foot=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=2 };foot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));foot.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,80));foot.Controls.Add(status,0,0);foot.Controls.Add(cancel,1,0);root.Controls.Add(foot,0,5);
-            edits.AddRange(new Control[]{open,preset,resolution,strength,pattern,scanlines,seek,preview,renderer});
+            edits.AddRange(new Control[]{open,preset,resolution,strength,pattern,scanlines,vhs,vhsStrength,seek,preview,renderer});
             preset.SelectedIndexChanged+=(s,e)=>SetPreset();preset.SelectedIndex=4;
             resolution.SelectedIndexChanged+=(s,e)=>UpdateInfoLabel();
             pattern.SelectedIndexChanged+=(s,e)=>UpdateInfoLabel();
@@ -451,18 +468,25 @@ namespace NtscStudio {
             open.Click+=async(s,e)=>await OpenVideo();preview.Click+=async(s,e)=>await UpdatePreview();export.Click+=async(s,e)=>await ExportVideo();
             cancel.Click+=(s,e)=>{if(cancellation!=null){cancel.Enabled=false;status.Text="취소 중…";cancellation.Cancel();}};
             FormClosing+=(s,e)=>{if(busy){e.Cancel=true;MessageBox.Show(this,"진행 중인 작업이 끝나거나 취소된 뒤 창을 닫아 주세요.","작업 진행 중");}};
-            animation.Tick+=(s,e)=>{if(phases!=null){double fps=video==null?60:Engine.Timing(video,ReadOptions()).ClockFps;after.Image=phases[(int)(animationClock.Elapsed.TotalSeconds*fps)%2];}};
-            FormClosed+=(s,e)=>{animation.Stop();animation.Dispose();if(before.Image!=null)before.Image.Dispose();after.Image=null;if(phases!=null)foreach(var image in phases)image.Dispose();};
+            animation.Tick+=(s,e)=>{if(phases!=null){
+                double elapsed=animationClock.Elapsed.TotalSeconds,fps=video==null?60:Engine.Timing(video,ReadOptions()).ClockFps;
+                int phase=(int)(elapsed*fps)%2;
+                if(tapePreview!=null){tapePreview.Draw(phase,previewOffset+elapsed,previewSettings.VhsStrength);after.Image=tapePreview.Image;after.Invalidate();}
+                else after.Image=phases[phase];
+            }};
+            FormClosed+=(s,e)=>{animation.Stop();animation.Dispose();if(tapePreview!=null){tapePreview.Dispose();tapePreview=null;}if(before.Image!=null)before.Image.Dispose();after.Image=null;if(phases!=null)foreach(var image in phases)image.Dispose();};
             export.Enabled=false;preview.Enabled=false;
             RestorePreferences();
             Action changed=()=>{if(!restoring){saveTimer.Stop();saveTimer.Start();}};
             foreach(var slider in sliders)slider.ValueChanged+=(s,e)=>changed();
             foreach(var combo in new[]{preset,resolution,pattern,renderer})combo.SelectedIndexChanged+=(s,e)=>changed();
-            strength.ValueChanged+=(s,e)=>changed();scanlines.CheckedChanged+=(s,e)=>changed();Resize+=(s,e)=>{
+            strength.ValueChanged+=(s,e)=>changed();scanlines.CheckedChanged+=(s,e)=>changed();vhs.CheckedChanged+=(s,e)=>changed();vhsStrength.ValueChanged+=(s,e)=>changed();autoUpdate.CheckedChanged+=(s,e)=>changed();Resize+=(s,e)=>{
                 if(WindowState==FormWindowState.Normal)normalSize=ClientSize;
                 if(WindowState!=FormWindowState.Minimized)maximizedPreference=WindowState==FormWindowState.Maximized;
                 changed();
             };
+            updateButton.Click+=async(s,e)=>await CheckForUpdates(true);
+            Shown+=async(s,e)=>{if(preferencesPath!=null&&autoUpdate.Checked)await CheckForUpdates(false);};
             saveTimer.Tick+=(s,e)=>{saveTimer.Stop();SavePreferences();};
             FormClosed+=(s,e)=>{SavePreferences();saveTimer.Dispose();};
         }
@@ -473,7 +497,7 @@ namespace NtscStudio {
                 preset.SelectedIndex=data.Preset;
                 for(int i=0;i<10;i++)sliders[i].Value=data.Sliders[i];
                 resolution.SelectedIndex=data.Resolution;pattern.SelectedIndex=data.Pattern;
-                strength.Value=data.Strength;scanlines.Checked=data.Scanlines;
+                strength.Value=data.Strength;scanlines.Checked=data.Scanlines;vhs.Checked=data.Vhs;vhsStrength.Value=data.VhsStrength;autoUpdate.Checked=data.AutoUpdate;
                 outputRate=data.OutputRate;outputEncoder=data.OutputEncoder;outputEdge=data.OutputEdge;outputQuality=data.OutputQuality;
                 lastFolder=data.LastFolder;
                 var screen=Screen.FromControl(this).WorkingArea;
@@ -487,7 +511,7 @@ namespace NtscStudio {
             if(restoring||preferencesPath==null)return;
             var bounds=WindowState==FormWindowState.Normal?ClientSize:normalSize;
             var data=new StudioPreferences { Preset=preset.SelectedIndex,Resolution=resolution.SelectedIndex,Pattern=pattern.SelectedIndex,
-                Strength=strength.Value,Renderer=renderer.SelectedIndex,Scanlines=scanlines.Checked,Sliders=sliders.Select(x=>x.Value).ToArray(),
+                Strength=strength.Value,Renderer=renderer.SelectedIndex,Scanlines=scanlines.Checked,Vhs=vhs.Checked,VhsStrength=vhsStrength.Value,AutoUpdate=autoUpdate.Checked,Sliders=sliders.Select(x=>x.Value).ToArray(),
                 OutputRate=outputRate,OutputEncoder=outputEncoder,OutputEdge=outputEdge,OutputQuality=outputQuality,LastFolder=lastFolder,
                 Width=bounds.Width,Height=bounds.Height,Maximized=maximizedPreference };
             if(!StudioPreferences.Save(preferencesPath,data))status.Text="설정을 저장할 수 없습니다. 사용자 폴더의 쓰기 권한을 확인해 주세요.";
@@ -501,7 +525,7 @@ namespace NtscStudio {
                 case 4: sliders[7].Value=25;sliders[8].Value=30;sliders[9].Value=20;sliders[4].Value=5;break;
             }
         }
-        Options ReadOptions() { return new Options {WorkWidth=new[]{256,384,512,640,768,1024,1536,1920,2560,3840,5120,7680}[resolution.SelectedIndex],Values=sliders.Select(x=>x.Value/100.0).ToArray(),EdgeStrength=strength.Value,EffectScale=new[]{0,1,2,3,4,6,8,12,16,24,32}[pattern.SelectedIndex],Scanlines=scanlines.Checked?15:0,UseGpu=renderer.SelectedIndex==1,OutputRate=outputRate,OutputMaxEdge=outputEdge,Quality=outputQuality,Encoder=outputEncoder}; }
+        Options ReadOptions() { return new Options {WorkWidth=new[]{256,384,512,640,768,1024,1536,1920,2560,3840,5120,7680}[resolution.SelectedIndex],Values=sliders.Select(x=>x.Value/100.0).ToArray(),EdgeStrength=strength.Value,EffectScale=new[]{0,1,2,3,4,6,8,12,16,24,32}[pattern.SelectedIndex],Scanlines=scanlines.Checked?15:0,Vhs=vhs.Checked,VhsStrength=vhsStrength.Value,UseGpu=renderer.SelectedIndex==1,OutputRate=outputRate,OutputMaxEdge=outputEdge,Quality=outputQuality,Encoder=outputEncoder}; }
         void UpdateInfoLabel() {
             if(video==null)return;
             var timing=Engine.Timing(video,ReadOptions());
@@ -535,25 +559,27 @@ namespace NtscStudio {
             SetBusy(true);status.Text="효과 미리보기를 만드는 중…";
             try {
                 var pictures=await Task.Run(()=>Engine.Preview(input,video,settings,time));
-                SetPictures(pictures);
+                previewSettings=settings;previewOffset=time;SetPictures(pictures);
                 status.Text="무지개빛 오가며 깜빡임 재생 중 · 설정 변경 후 미리보기를 눌러 주세요.";
             }catch(Exception ex){ShowError(ex);}finally{SetBusy(false);}
         }
         void SetPictures(Bitmap[] pictures) {
-            animation.Stop();after.Image=null;if(before.Image!=null)before.Image.Dispose();if(phases!=null)foreach(var image in phases)image.Dispose();
+            animation.Stop();after.Image=null;if(tapePreview!=null){tapePreview.Dispose();tapePreview=null;}if(before.Image!=null)before.Image.Dispose();if(phases!=null)foreach(var image in phases)image.Dispose();
             before.Image=pictures[0];phases=new Bitmap[2];
             int displayW=Math.Min(1400,pictures[0].Width*2),displayH=Math.Max(1,(int)Math.Round((double)displayW*pictures[0].Height/pictures[0].Width));
             for(int i=0;i<2;i++)using(var filtered=pictures[i+1]) {
                 var display=new Bitmap(displayW,displayH);
                 using(var g=Graphics.FromImage(display)){g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;g.DrawImage(filtered,0,0,display.Width,display.Height);}phases[i]=display;
             }
+            if(previewSettings!=null&&previewSettings.Vhs)tapePreview=new TapePreview(phases,previewSettings.VhsSeed);
             after.Image=phases[0];animationClock.Restart();animation.Start();
         }
-        public void LoadSnapshotVideo(string file,bool gpu=false) {
+        public void LoadSnapshotVideo(string file,bool gpu=false,bool tape=false) {
+            vhs.Checked=tape;
             renderer.SelectedIndex=gpu?1:0;
             input=file;video=Engine.Probe(file);path.Text=Path.GetFileName(file);
             UpdateInfoLabel();
-            SetPictures(Engine.Preview(file,video,ReadOptions(),0));SetBusy(false);status.Text="무지개빛 오가며 깜빡임 재생 중 · 설정 변경 후 미리보기를 눌러 주세요.";
+            previewSettings=ReadOptions();SetPictures(Engine.Preview(file,video,previewSettings,0));SetBusy(false);status.Text="무지개빛 오가며 깜빡임 재생 중 · 설정 변경 후 미리보기를 눌러 주세요.";
         }
         async Task ExportVideo() {
             if(video==null||busy)return;
@@ -574,11 +600,25 @@ namespace NtscStudio {
                 catch(Exception ex){bar.Value=0;ShowError(ex);}
                 finally{cancellation.Dispose();cancellation=null;SetBusy(false);}
         }
+        async Task CheckForUpdates(bool manual) {
+            if(checkingUpdate)return;checkingUpdate=true;updateButton.Enabled=false;
+            try {
+                string tag=await UpdateChecker.Latest();if(IsDisposed||Disposing)return;
+                if(UpdateChecker.ParseVersion(tag)>UpdateChecker.ParseVersion(UpdateChecker.Current)) {
+                    if(MessageBox.Show(this,"새 버전 "+tag+"이 있습니다. 다운로드 페이지를 열까요?","업데이트",MessageBoxButtons.YesNo,MessageBoxIcon.Information)==DialogResult.Yes)
+                        Process.Start(new ProcessStartInfo(UpdateChecker.Repository+"/releases/tag/"+Uri.EscapeDataString(tag)){UseShellExecute=true});
+                } else if(manual)MessageBox.Show(this,"현재 최신 버전입니다. ("+UpdateChecker.Current+")","업데이트 확인");
+            }catch(Exception ex){if(manual&&!IsDisposed)MessageBox.Show(this,"업데이트를 확인하지 못했습니다. 인터넷 연결과 공개 릴리스를 확인해 주세요.\n\n"+ex.Message,"업데이트 확인");}
+            finally{checkingUpdate=false;if(!IsDisposed)updateButton.Enabled=true;}
+        }
         void ShowError(Exception ex){status.Text="작업을 완료하지 못했습니다.";MessageBox.Show(this,ex.Message,"확인",MessageBoxButtons.OK,MessageBoxIcon.Error);}
     }
     static class Program {
         static void SelectRenderer(string[] args,Options options) {
             foreach(var arg in args) {
+                if(arg=="--vhs")options.Vhs=true;
+                if(arg.StartsWith("--vhs-strength=")){options.VhsStrength=int.Parse(arg.Substring(15));if(options.VhsStrength<0||options.VhsStrength>100)throw new Exception("VHS strength must be 0..100.");}
+                if(arg.StartsWith("--vhs-seed="))options.VhsSeed=uint.Parse(arg.Substring(11));
                 if(arg.StartsWith("--fps=")) {
                     string rate=arg.Substring(6);if(rate=="source")options.OutputRate=null;
                     else if(rate=="23.976")options.OutputRate="24000/1001";
@@ -588,7 +628,7 @@ namespace NtscStudio {
                 }
                 if(arg.StartsWith("--max-edge=")){options.OutputMaxEdge=int.Parse(arg.Substring(11));if(options.OutputMaxEdge!=0&&(options.OutputMaxEdge<64||options.OutputMaxEdge>8192))throw new Exception("Maximum output edge must be 0(source) or 64..8192.");}
                 if(arg.StartsWith("--quality=")){string q=arg.Substring(10);options.Quality=q=="best"?10:q=="high"?14:q=="balanced"?18:q=="small"?23:int.Parse(q);}
-                if(arg.StartsWith("--encoder=")){options.Encoder=arg.Substring(10);if(options.Encoder!="cpu"&&options.Encoder!="nvenc")throw new Exception("Encoder must be cpu or nvenc.");}
+                if(arg.StartsWith("--encoder=")){options.Encoder=arg.Substring(10);if(options.Encoder!="cpu"&&options.Encoder!="nvenc"&&options.Encoder!="amf")throw new Exception("Encoder must be cpu, nvenc or amf.");}
             }
             string value=args.FirstOrDefault(x=>x.StartsWith("--renderer="));
             if(value==null)return;
@@ -617,7 +657,7 @@ namespace NtscStudio {
                     if(scaleArg!=null){options.EffectScale=int.Parse(scaleArg.Substring(15));if(options.EffectScale<0||options.EffectScale>32)throw new Exception("Effect scale must be 0(auto) or 1..32.");}
                     var info=Engine.Probe(args[1]);long count=Engine.ConvertVideo(args[1],args[2],info,options,CancellationToken.None,(n,s)=>{});
                     var timing=Engine.Timing(info,options);
-                    File.WriteAllText(args[2]+".result.txt","version=0.0.5\nframes="+count+"\nfps="+timing.Rate+"\ninput_fps="+info.Rate+"\nphase_clock="+timing.ClockRate+"\nrenderer="+(options.UseGpu?"gpu":"cpu")+"\nencoder="+options.Encoder+"\nquality="+options.Quality,Encoding.UTF8);return 0;
+                    File.WriteAllText(args[2]+".result.txt","version=0.0.6\nframes="+count+"\nfps="+timing.Rate+"\ninput_fps="+info.Rate+"\nphase_clock="+timing.ClockRate+"\nrenderer="+(options.UseGpu?"gpu":"cpu")+"\nencoder="+options.Encoder+"\nvhs="+options.Vhs+"\nvhs_seed="+options.VhsSeed+"\nquality="+options.Quality,Encoding.UTF8);return 0;
                 }
                 if(args.Length>0&&args[0]=="--self-test") {
                     var opts=new Options();int w=256,h=24;var rgb=new byte[w*h*3];
@@ -688,7 +728,7 @@ namespace NtscStudio {
                 if(args.Length>0&&args[0]=="--ui-snapshot") {
                     using(var form=new MainForm(null)){
                         form.StartPosition=FormStartPosition.Manual;form.Location=new Point(-20000,-20000);form.ShowInTaskbar=false;
-                        form.Show();Application.DoEvents();if(args.Length>2)form.LoadSnapshotVideo(args[2],args.Contains("--renderer=gpu"));form.PerformLayout();Application.DoEvents();
+                        form.Show();Application.DoEvents();if(args.Length>2)form.LoadSnapshotVideo(args[2],args.Contains("--renderer=gpu"),args.Contains("--vhs"));form.PerformLayout();Application.DoEvents();
                         using(var bmp=new Bitmap(form.Width,form.Height)){form.DrawToBitmap(bmp,new Rectangle(0,0,bmp.Width,bmp.Height));bmp.Save(args[1],ImageFormat.Png);}form.Close();
                     }return 0;
                 }
